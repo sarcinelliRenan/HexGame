@@ -15,6 +15,13 @@ class Board:
     def __init__(self):
         self.tiles = {} # Maps Point3D coordinates to Tile objects
 
+    def copy(self):
+        """Creates a deep copy of the board."""
+        new_board = Board()
+        for coord, tile in self.tiles.items():
+            new_board.tiles[coord] = tile.copy()
+        return new_board
+
     def place_tile(self, tile, q, r, z):
         coord = Point3D(q, r, z)
         if coord in self.tiles:
@@ -304,3 +311,66 @@ class Board:
         self.place_tile(Tile('red'), 1, 1, z)
         self.place_tile(Tile('red'), 2, -1, z)
         print("Initial board setup complete.")
+
+    def simulate_removal(self, coord):
+        """
+        Simulates removing a tile to see if it causes the player's own King to be captured.
+        Returns True if safe (King not captured), False otherwise.
+        """
+        if coord not in self.tiles:
+            return False
+            
+        color = self.tiles[coord].color
+        
+        # Create a temporary board copy
+        temp_board = self.copy()
+        
+        # Perform removal on the copy
+        if coord in temp_board.tiles:
+            del temp_board.tiles[coord]
+            
+        # Run chain reaction on the copy
+        status, _ = temp_board.process_chain_reaction(coord)
+        
+        # Check if own King is still alive
+        if temp_board.find_king(color):
+            return True
+        return False
+
+    def get_valid_removals(self, color):
+        """
+        Returns a list of coordinates of tiles that can be recycled.
+        Rules:
+        1. Tile belongs to player.
+        2. Tile is NOT supporting any other tile.
+        3. Removal does NOT result in own King's death (suicide).
+        """
+        valid_removals = []
+        for coord, tile in self.tiles.items():
+            if tile.color == color:
+                # Check if supporting anything
+                if not self.is_supporting_anything(coord):
+                    # Check for suicide move
+                    if self.simulate_removal(coord):
+                        valid_removals.append(coord)
+        return valid_removals
+
+    def remove_tile_for_recycling(self, coord):
+        """
+        Removes a tile for recycling and triggers chain reaction.
+        Returns list of ALL removed tiles (including the recycled one).
+        """
+        if coord not in self.tiles:
+            return []
+            
+        removed_tiles = []
+        
+        # Remove the target tile
+        recycled_tile = self.tiles.pop(coord)
+        removed_tiles.append(recycled_tile)
+        
+        # Trigger chain reaction from this spot
+        status, reaction_removed = self.process_chain_reaction(coord)
+        removed_tiles.extend(reaction_removed)
+        
+        return removed_tiles

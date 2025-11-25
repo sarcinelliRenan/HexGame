@@ -11,3 +11,6 @@ class Tile:
     def __repr__(self):
         king_char = "K" if self.is_king else " "
         return f"({self.color[0].upper()}{king_char})"
+
+    def copy(self):
+        return Tile(self.color, self.is_king)

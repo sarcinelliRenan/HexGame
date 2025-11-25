@@ -27,8 +27,11 @@ class HexGame:
         self.valid_placements = []
         self.selected_king_coord = None
         self.valid_king_moves = []
+        self.valid_king_moves = []
         self.game_over = False
         self.winner = None
+        self.turn_state = 'normal' # 'normal' or 'recycling'
+        self.valid_removals = []
 
         # Colors
         self.WHITE = (255, 255, 255)
@@ -132,7 +135,14 @@ class HexGame:
         if self.game_over:
             game_over_text = f"GAME OVER! {self.winner.capitalize()} Wins!"
             game_over_surf = self.ui_font.render(game_over_text, True, self.BLACK)
+        if self.game_over:
+            game_over_text = f"GAME OVER! {self.winner.capitalize()} Wins!"
+            game_over_surf = self.ui_font.render(game_over_text, True, self.BLACK)
             self.screen.blit(game_over_surf, (self.screen_width // 2 - 150, self.screen_height // 2))
+        elif self.turn_state == 'recycling':
+            recycle_text = "Recycling Phase: Select a tile to remove"
+            recycle_surf = self.ui_font.render(recycle_text, True, self.BLACK)
+            self.screen.blit(recycle_surf, (self.screen_width // 2 - 200, 50))
 
     def update_valid_placements(self):
         """Recalculates the list of valid moves for the current player."""
@@ -140,15 +150,29 @@ class HexGame:
 
     def switch_turn(self):
         if self.current_player == 'blue':
-            self.blue_tiles_remaining -= 1 # Only decrement on placement, handled in run loop for moves? 
-            # Wait, moving king is an action, does it cost a tile? 
-            # The prompt says "as its action in turn". It doesn't say it costs a tile.
-            # But usually turn-based games switch turns.
+            self.blue_tiles_remaining -= 1 
             self.current_player = 'red'
         else:
             self.red_tiles_remaining -= 1
             self.current_player = 'blue'
-        self.update_valid_placements()
+            
+        # Check if the new player has tiles remaining
+        tiles_remaining = self.blue_tiles_remaining if self.current_player == 'blue' else self.red_tiles_remaining
+        
+        if tiles_remaining <= 0:
+            # Enter Recycling Mode
+            self.valid_removals = self.board.get_valid_removals(self.current_player)
+            if not self.valid_removals:
+                # No valid removals -> Loss
+                self.game_over = True
+                self.winner = 'red' if self.current_player == 'blue' else 'blue'
+                self.turn_state = 'normal'
+            else:
+                self.turn_state = 'recycling'
+                self.valid_placements = [] # No placements allowed yet
+        else:
+            self.turn_state = 'normal'
+            self.update_valid_placements()
 
     def switch_turn_no_cost(self):
         """Switches turn without decrementing tile count (for King move)."""
@@ -156,7 +180,24 @@ class HexGame:
             self.current_player = 'red'
         else:
             self.current_player = 'blue'
-        self.update_valid_placements()
+            
+        # Check if the new player has tiles remaining
+        tiles_remaining = self.blue_tiles_remaining if self.current_player == 'blue' else self.red_tiles_remaining
+        
+        if tiles_remaining <= 0:
+            # Enter Recycling Mode
+            self.valid_removals = self.board.get_valid_removals(self.current_player)
+            if not self.valid_removals:
+                # No valid removals -> Loss
+                self.game_over = True
+                self.winner = 'red' if self.current_player == 'blue' else 'blue'
+                self.turn_state = 'normal'
+            else:
+                self.turn_state = 'recycling'
+                self.valid_placements = []
+        else:
+            self.turn_state = 'normal'
+            self.update_valid_placements()
 
     def run(self):
         """The main game loop."""
@@ -171,21 +212,37 @@ class HexGame:
                 if event.type == pygame.MOUSEMOTION:
                     mouse_x, mouse_y = event.pos
                     
-                    # Find the closest valid placement spot to the mouse cursor
-                    closest_coord = None
-                    min_dist = float('inf')
-                    for coord in self.valid_placements:
-                        px, py = self.axial_to_pixel(coord.q, coord.r, coord.z)
-                        dist = (mouse_x - px)**2 + (mouse_y - py)**2
-                        if dist < min_dist:
-                            min_dist = dist
-                            closest_coord = coord
-                    
-                    # If the mouse is close enough to a valid spot, set it as the hover coord
-                    if min_dist < (self.hex_size * 0.8)**2:
-                         self.hover_coord = closest_coord
+                    if self.turn_state == 'recycling':
+                         # Find closest valid removal
+                        closest_coord = None
+                        min_dist = float('inf')
+                        for coord in self.valid_removals:
+                            px, py = self.axial_to_pixel(coord.q, coord.r, coord.z)
+                            dist = (mouse_x - px)**2 + (mouse_y - py)**2
+                            if dist < min_dist:
+                                min_dist = dist
+                                closest_coord = coord
+                        
+                        if min_dist < (self.hex_size * 0.8)**2:
+                             self.hover_coord = closest_coord
+                        else:
+                            self.hover_coord = None
                     else:
-                        self.hover_coord = None
+                        # Find the closest valid placement spot to the mouse cursor
+                        closest_coord = None
+                        min_dist = float('inf')
+                        for coord in self.valid_placements:
+                            px, py = self.axial_to_pixel(coord.q, coord.r, coord.z)
+                            dist = (mouse_x - px)**2 + (mouse_y - py)**2
+                            if dist < min_dist:
+                                min_dist = dist
+                                closest_coord = coord
+                        
+                        # If the mouse is close enough to a valid spot, set it as the hover coord
+                        if min_dist < (self.hex_size * 0.8)**2:
+                             self.hover_coord = closest_coord
+                        else:
+                            self.hover_coord = None
 
                 if event.type == pygame.MOUSEBUTTONDOWN and not self.game_over:
                     # Check for King Click (Active Move Selection)
@@ -223,8 +280,26 @@ class HexGame:
                             self.switch_turn_no_cost()
                             continue
 
+                    # Handle Recycling Removal
+                    if self.turn_state == 'recycling' and self.hover_coord in self.valid_removals:
+                        removed_tiles = self.board.remove_tile_for_recycling(self.hover_coord)
+                        
+                        # Return tiles to players
+                        for tile in removed_tiles:
+                            if tile.color == 'blue':
+                                self.blue_tiles_remaining += 1
+                            else:
+                                self.red_tiles_remaining += 1
+                        
+                        # Player must now place the tile they just got back (and any others)
+                        # The turn does NOT switch yet. We go back to normal placement mode for the SAME player.
+                        self.turn_state = 'normal'
+                        self.update_valid_placements()
+                        self.hover_coord = None
+                        continue
+
                     # Handle Tile Placement
-                    if self.hover_coord:
+                    if self.turn_state == 'normal' and self.hover_coord:
                         result, removed_tiles = self.board.place_tile(Tile(self.current_player), self.hover_coord.q, self.hover_coord.r, self.hover_coord.z)
                         
                         if result == "win":
@@ -264,8 +339,18 @@ class HexGame:
                      center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
                      pygame.draw.circle(self.screen, (255, 255, 0), (center_x, center_y), self.hex_size * 0.3)
 
+                # Highlight valid removals in recycling mode
+                if self.turn_state == 'recycling' and coord in self.valid_removals:
+                     center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
+                     pygame.draw.circle(self.screen, (0, 255, 0), (center_x, center_y), self.hex_size * 0.3)
+
             if self.hover_coord and not self.game_over and not self.selected_king_coord:
-                self.draw_ghost_tile(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z, self.current_player)
+                if self.turn_state == 'normal':
+                    self.draw_ghost_tile(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z, self.current_player)
+                elif self.turn_state == 'recycling':
+                    # Highlight the tile to be removed
+                    center_x, center_y = self.axial_to_pixel(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z)
+                    pygame.draw.circle(self.screen, (255, 0, 0), (center_x, center_y), self.hex_size * 0.4, 3)
 
             self.draw_ui()
             pygame.display.flip()
