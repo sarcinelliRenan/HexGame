@@ -1,5 +1,6 @@
 from board import Board
 from tile import Tile
+import numpy as np
 
 class GameEngine:
     """
@@ -151,3 +152,103 @@ class GameEngine:
     def get_valid_king_moves(self):
         """Returns valid king moves for the current player."""
         return self.board.get_valid_king_moves(self.current_player)
+
+    # --- RL Helper Methods ---
+
+    def get_observation_tensor(self):
+        """
+        Returns a numpy array representation of the board state.
+        Shape: (Width, Height, Layers, Features)
+        Features: [IsBlue, IsRed, IsKing, IsEmpty]
+        We need to define a fixed grid size. Let's assume a 11x11 grid centered at (0,0) and 5 layers height.
+        """
+        # Grid settings
+        grid_radius = 5 # -5 to +5
+        grid_size = grid_radius * 2 + 1
+        max_height = 5
+        
+        # Features: 0: Blue, 1: Red, 2: King, 3: ValidPlacement (Optional, but good for masking)
+        # Actually, let's keep it simple: Blue, Red, King.
+        obs = np.zeros((grid_size, grid_size, max_height, 3), dtype=np.float32)
+        
+        for coord, tile in self.board.tiles.items():
+            # Map axial (q, r) to array indices
+            # q: -5..5 -> 0..10
+            # r: -5..5 -> 0..10
+            q_idx = coord.q + grid_radius
+            r_idx = coord.r + grid_radius
+            z_idx = coord.z
+            
+            if 0 <= q_idx < grid_size and 0 <= r_idx < grid_size and 0 <= z_idx < max_height:
+                if tile.color == 'blue':
+                    obs[q_idx, r_idx, z_idx, 0] = 1
+                else:
+                    obs[q_idx, r_idx, z_idx, 1] = 1
+                
+                if tile.is_king:
+                    obs[q_idx, r_idx, z_idx, 2] = 1
+                    
+        return obs
+
+    def action_to_coord(self, action_id):
+        """Maps a discrete action ID to a (q, r, z) coordinate."""
+        # We need a consistent mapping.
+        # Grid: 11x11x5 = 605 possible positions.
+        # Action ID = (q_idx * 11 + r_idx) * 5 + z_idx
+        grid_radius = 5
+        grid_size = 11
+        max_height = 5
+        
+        z_idx = action_id % max_height
+        rem = action_id // max_height
+        r_idx = rem % grid_size
+        q_idx = rem // grid_size
+        
+        q = q_idx - grid_radius
+        r = r_idx - grid_radius
+        z = z_idx
+        
+        return q, r, z
+
+    def coord_to_action(self, q, r, z):
+        """Maps a (q, r, z) coordinate to a discrete action ID."""
+        grid_radius = 5
+        grid_size = 11
+        max_height = 5
+        
+        q_idx = q + grid_radius
+        r_idx = r + grid_radius
+        z_idx = z
+        
+        if not (0 <= q_idx < grid_size and 0 <= r_idx < grid_size and 0 <= z_idx < max_height):
+            return None # Out of bounds
+            
+        return (q_idx * grid_size + r_idx) * max_height + z_idx
+
+    def get_action_mask(self):
+        """Returns a boolean mask of valid actions."""
+        grid_radius = 5
+        grid_size = 11
+        max_height = 5
+        total_actions = grid_size * grid_size * max_height
+        
+        mask = np.zeros(total_actions, dtype=bool)
+        
+        if self.turn_state == 'normal':
+            for coord in self.valid_placements:
+                action_id = self.coord_to_action(coord.q, coord.r, coord.z)
+                if action_id is not None:
+                    mask[action_id] = True
+        elif self.turn_state == 'recycling':
+             for coord in self.valid_removals:
+                action_id = self.coord_to_action(coord.q, coord.r, coord.z)
+                if action_id is not None:
+                    mask[action_id] = True
+                    
+        # Note: King moves are complex because they have a source and target.
+        # For simplicity in this initial RL version, we might ignore King moves or model them differently.
+        # Or we treat "placing on own king" as a special action if we want.
+        # But standard placement covers "passive king move".
+        # "Active king move" is harder. Let's ignore active king moves for the first RL iteration to keep action space simple.
+        
+        return mask

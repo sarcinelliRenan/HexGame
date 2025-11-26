@@ -278,12 +278,6 @@ class Board:
                     valid_placements.add(neighbor)
             
             # Check for possible stacking locations ABOVE this tile.
-            # Since a tile at Z sits on 3 tiles at Z-1, a tile at Z-1 can support 3 positions at Z.
-            # If we are at (q, r, z), we could potentially support:
-            # (q, r, z+1) -> requires (q, r, z), (q+1, r, z), (q, r+1, z)
-            # (q-1, r, z+1) -> requires (q-1, r, z), (q, r, z), (q-1, r+1, z)
-            # (q, r-1, z+1) -> requires (q, r-1, z), (q+1, r-1, z), (q, r, z)
-            
             potential_stack_coords = [
                 Point3D(coord.q, coord.r, coord.z + 1),
                 Point3D(coord.q - 1, coord.r, coord.z + 1),
@@ -337,6 +331,58 @@ class Board:
             return True
         return False
 
+    def get_all_connected_neighbors(self, coord):
+        """Returns all coordinates that are physically connected to the given coordinate."""
+        neighbors = []
+        
+        # 1. Same layer neighbors
+        neighbors.extend(self.get_neighbors_on_layer(coord.q, coord.r, coord.z))
+        
+        # 2. Tiles below (supporting)
+        if coord.z > 0:
+            neighbors.extend(self.get_supporting_coords(coord.q, coord.r, coord.z))
+            
+        # 3. Tiles above (supported)
+        neighbors.extend(self.get_supportive_coords(coord.q, coord.r, coord.z))
+        
+        return neighbors
+
+    def check_connectivity(self, color, excluded_coord=None):
+        """
+        Checks if all tiles of the given color are connected.
+        If excluded_coord is provided, it simulates the board without that tile.
+        """
+        # Get all tiles of this color
+        player_tiles = set(c for c, t in self.tiles.items() if t.color == color)
+        
+        if excluded_coord and excluded_coord in player_tiles:
+            player_tiles.remove(excluded_coord)
+            
+        if not player_tiles:
+            return True
+            
+        # BFS
+        # Convert set to list to index
+        player_tiles_list = list(player_tiles)
+        start_node = player_tiles_list[0]
+        queue = collections.deque([start_node])
+        visited = {start_node}
+        
+        count = 0
+        while queue:
+            curr = queue.popleft()
+            count += 1
+            
+            # Get neighbors
+            potential_neighbors = self.get_all_connected_neighbors(curr)
+            
+            for neighbor in potential_neighbors:
+                if neighbor in player_tiles and neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+                    
+        return count == len(player_tiles)
+
     def get_valid_removals(self, color):
         """
         Returns a list of coordinates of tiles that can be recycled.
@@ -344,6 +390,7 @@ class Board:
         1. Tile belongs to player.
         2. Tile is NOT supporting any other tile.
         3. Removal does NOT result in own King's death (suicide).
+        4. Removal does NOT break connectivity of remaining tiles.
         """
         valid_removals = []
         for coord, tile in self.tiles.items():
@@ -352,7 +399,9 @@ class Board:
                 if not self.is_supporting_anything(coord):
                     # Check for suicide move
                     if self.simulate_removal(coord):
-                        valid_removals.append(coord)
+                        # Check for connectivity
+                        if self.check_connectivity(color, excluded_coord=coord):
+                            valid_removals.append(coord)
         return valid_removals
 
     def remove_tile_for_recycling(self, coord):

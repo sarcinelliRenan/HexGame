@@ -258,10 +258,41 @@ class HexGameGUI:
             pygame.draw.rect(self.screen, self.EDGE_COLOR, rect.inflate(20, 20), 3, border_radius=10)
             self.screen.blit(game_over_surf, rect)
             
-        elif self.engine.turn_state == 'recycling':
-            recycle_text = "Recycling Phase: Select a tile to remove"
-            recycle_surf = self.ui_font.render(recycle_text, True, self.TEXT_COLOR)
-            self.screen.blit(recycle_surf, (self.screen_width // 2 - recycle_surf.get_width() // 2, 50))
+        # elif self.engine.turn_state == 'recycling':
+        #     recycle_text = "Recycling Phase: Select a tile to remove"
+        #     recycle_surf = self.ui_font.render(recycle_text, True, self.TEXT_COLOR)
+        #     self.screen.blit(recycle_surf, (self.screen_width // 2 - recycle_surf.get_width() // 2, 50))
+
+    def render(self):
+        """Draws the current game state."""
+        self.screen.fill(self.BG_COLOR)
+        
+        # Sort tiles by Z-level to draw from back to front
+        sorted_tiles = sorted(self.engine.board.tiles.items(), key=lambda item: item[0].z)
+        
+        for coord, tile in sorted_tiles:
+            self.draw_tile(tile, coord.q, coord.r, coord.z)
+            
+            # Highlight valid king moves if king is selected
+            if self.selected_king_coord and coord in self.valid_king_moves:
+                    center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
+                    pygame.draw.circle(self.screen, self.HIGHLIGHT_MOVE_COLOR, (center_x, center_y), self.current_hex_size * 0.3)
+
+            # Highlight valid removals in recycling mode
+            if self.engine.turn_state == 'recycling' and coord in self.engine.valid_removals:
+                    center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
+                    pygame.draw.circle(self.screen, self.HIGHLIGHT_REMOVE_COLOR, (center_x, center_y), self.current_hex_size * 0.3)
+
+        if self.hover_coord and not self.engine.game_over and not self.selected_king_coord:
+            if self.engine.turn_state == 'normal':
+                self.draw_ghost_tile(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z, self.engine.current_player)
+            elif self.engine.turn_state == 'recycling':
+                # Highlight the tile to be removed
+                center_x, center_y = self.axial_to_pixel(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z)
+                pygame.draw.circle(self.screen, self.HIGHLIGHT_DANGER_COLOR, (center_x, center_y), self.current_hex_size * 0.4, 3)
+
+        self.draw_ui()
+        pygame.display.flip()
 
     def run(self):
         """The main game loop."""
@@ -389,34 +420,7 @@ class HexGameGUI:
                             self.hover_coord = None
                         
             # --- Drawing ---
-            self.screen.fill(self.BG_COLOR)
-            
-            # Sort tiles by Z-level to draw from back to front
-            sorted_tiles = sorted(self.engine.board.tiles.items(), key=lambda item: item[0].z)
-            
-            for coord, tile in sorted_tiles:
-                self.draw_tile(tile, coord.q, coord.r, coord.z)
-                
-                # Highlight valid king moves if king is selected
-                if self.selected_king_coord and coord in self.valid_king_moves:
-                     center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
-                     pygame.draw.circle(self.screen, self.HIGHLIGHT_MOVE_COLOR, (center_x, center_y), self.current_hex_size * 0.3)
-
-                # Highlight valid removals in recycling mode
-                if self.engine.turn_state == 'recycling' and coord in self.engine.valid_removals:
-                     center_x, center_y = self.axial_to_pixel(coord.q, coord.r, coord.z)
-                     pygame.draw.circle(self.screen, self.HIGHLIGHT_REMOVE_COLOR, (center_x, center_y), self.current_hex_size * 0.3)
-
-            if self.hover_coord and not self.engine.game_over and not self.selected_king_coord:
-                if self.engine.turn_state == 'normal':
-                    self.draw_ghost_tile(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z, self.engine.current_player)
-                elif self.engine.turn_state == 'recycling':
-                    # Highlight the tile to be removed
-                    center_x, center_y = self.axial_to_pixel(self.hover_coord.q, self.hover_coord.r, self.hover_coord.z)
-                    pygame.draw.circle(self.screen, self.HIGHLIGHT_DANGER_COLOR, (center_x, center_y), self.current_hex_size * 0.4, 3)
-
-            self.draw_ui()
-            pygame.display.flip()
+            self.render()
             self.clock.tick(60)
 
         pygame.quit()
