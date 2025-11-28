@@ -93,6 +93,20 @@ class GameEngine:
             else:
                 self.red_tiles_remaining += 1
 
+        # Handle Disconnections (New Rule)
+        # If any tiles were removed, check if this caused disconnections for either player
+        if removed_tiles:
+            disconnected_blue = self.board.remove_disconnected_tiles('blue')
+            disconnected_red = self.board.remove_disconnected_tiles('red')
+            
+            for c, t in disconnected_blue:
+                removed_tiles.append(t)
+                self.blue_tiles_remaining += 1
+                
+            for c, t in disconnected_red:
+                removed_tiles.append(t)
+                self.red_tiles_remaining += 1
+
         # Decrement tiles and switch turn
         if self.current_player == 'blue':
             self.blue_tiles_remaining -= 1
@@ -136,6 +150,19 @@ class GameEngine:
                 self.blue_tiles_remaining += 1
             else:
                 self.red_tiles_remaining += 1
+                
+        # Handle Disconnections (New Rule)
+        # Removing a tile might disconnect others of the SAME player (or opponent if supported?)
+        disconnected_blue = self.board.remove_disconnected_tiles('blue')
+        disconnected_red = self.board.remove_disconnected_tiles('red')
+        
+        for c, t in disconnected_blue:
+            removed_tiles.append(t)
+            self.blue_tiles_remaining += 1
+            
+        for c, t in disconnected_red:
+            removed_tiles.append(t)
+            self.red_tiles_remaining += 1
         
         # Player must now place the tile they just got back (and any others)
         # The turn does NOT switch yet. We go back to normal placement mode for the SAME player.

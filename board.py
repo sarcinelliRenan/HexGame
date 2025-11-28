@@ -52,7 +52,9 @@ class Board:
         self.tiles[coord] = tile
         
         # Chain Reaction Removal
-        status, removed_tiles = self.process_chain_reaction(coord)
+        status, removed_items = self.process_chain_reaction(coord)
+        removed_tiles = [item[1] for item in removed_items]
+        
         if status == "win_by_capture":
              return "win_by_capture", removed_tiles
              
@@ -147,29 +149,29 @@ class Board:
                     return False
 
         # Rule 3: Adjacency Score (Allies >= Enemies)
-        # Neighbors on the same layer count as 1.
-        # Supporting tiles (directly below) count as 0.5.
+        # Neighbors on the same layer count as 3.
+        # Supporting tiles (directly below) count as 1.
         
-        ally_score = 0.0
-        enemy_score = 0.0
+        ally_score = 0
+        enemy_score = 0
         
         # Check neighbors on the same layer
         neighbors_same_layer = self.get_neighbors_on_layer(q, r, z)
         for neighbor in neighbors_same_layer:
             if neighbor in self.tiles:
                 if self.tiles[neighbor].color == color:
-                    ally_score += 1.0
+                    ally_score += 3
                 else:
-                    enemy_score += 1.0
+                    enemy_score += 3
         
         # Check supporting tiles (below)
         supporting_coords = self.get_supporting_coords(q, r, z)
         for support in supporting_coords:
              if support in self.tiles:
                 if self.tiles[support].color == color:
-                    ally_score += 0.5
+                    ally_score += 1
                 else:
-                    enemy_score += 0.5
+                    enemy_score += 1
 
         # Must touch at least one tile (implicit in generation, but good for safety)
         if ally_score + enemy_score == 0:
@@ -179,26 +181,26 @@ class Board:
 
     def get_adjacency_score(self, coord, color):
         """Calculates ally and enemy scores for a given coordinate."""
-        ally_score = 0.0
-        enemy_score = 0.0
+        ally_score = 0
+        enemy_score = 0
         
         # Check neighbors on the same layer
         neighbors_same_layer = self.get_neighbors_on_layer(coord.q, coord.r, coord.z)
         for neighbor in neighbors_same_layer:
             if neighbor in self.tiles:
                 if self.tiles[neighbor].color == color:
-                    ally_score += 1.0
+                    ally_score += 3
                 else:
-                    enemy_score += 1.0
+                    enemy_score += 3
         
         # Check supporting tiles (below)
         supporting_coords = self.get_supporting_coords(coord.q, coord.r, coord.z)
         for support in supporting_coords:
              if support in self.tiles:
                 if self.tiles[support].color == color:
-                    ally_score += 0.5
+                    ally_score += 1
                 else:
-                    enemy_score += 0.5
+                    enemy_score += 1
         
         return ally_score, enemy_score
 
@@ -247,12 +249,12 @@ class Board:
                     if tile.is_king:
                         # King captured! Game Over.
                         removed_tile = self.tiles.pop(curr_coord)
-                        removed_tiles.append(removed_tile)
+                        removed_tiles.append((curr_coord, removed_tile))
                         return "win_by_capture", removed_tiles
 
                     # Remove tile
                     removed_tile = self.tiles.pop(curr_coord)
-                    removed_tiles.append(removed_tile)
+                    removed_tiles.append((curr_coord, removed_tile))
                     
                     # Add neighbors of removed tile to queue to re-evaluate
                     neighbors = self.get_all_adjacent_coords(curr_coord.q, curr_coord.r, curr_coord.z)
@@ -310,26 +312,32 @@ class Board:
         """
         Simulates removing a tile to see if it causes the player's own King to be captured.
         Returns True if safe (King not captured), False otherwise.
+        Optimized to avoid full board copy.
         """
         if coord not in self.tiles:
             return False
             
         color = self.tiles[coord].color
         
-        # Create a temporary board copy
-        temp_board = self.copy()
+        # 1. Remove the target tile
+        target_tile = self.tiles.pop(coord)
         
-        # Perform removal on the copy
-        if coord in temp_board.tiles:
-            del temp_board.tiles[coord]
+        # 2. Run chain reaction on self (in-place)
+        # process_chain_reaction now returns list of (coord, tile)
+        status, removed_items = self.process_chain_reaction(coord)
+        
+        # 3. Check if own King is still alive
+        king_alive = self.find_king(color) is not None
+        
+        # 4. Restore everything
+        # Restore chain reaction tiles
+        for c, t in removed_items:
+            self.tiles[c] = t
             
-        # Run chain reaction on the copy
-        status, _ = temp_board.process_chain_reaction(coord)
+        # Restore target tile
+        self.tiles[coord] = target_tile
         
-        # Check if own King is still alive
-        if temp_board.find_king(color):
-            return True
-        return False
+        return king_alive
 
     def get_all_connected_neighbors(self, coord):
         """Returns all coordinates that are physically connected to the given coordinate."""
@@ -393,7 +401,8 @@ class Board:
         4. Removal does NOT break connectivity of remaining tiles.
         """
         valid_removals = []
-        for coord, tile in self.tiles.items():
+        # Iterate over a copy of items because simulate_removal modifies self.tiles
+        for coord, tile in list(self.tiles.items()):
             if tile.color == color:
                 # Check if supporting anything
                 if not self.is_supporting_anything(coord):
@@ -419,7 +428,46 @@ class Board:
         removed_tiles.append(recycled_tile)
         
         # Trigger chain reaction from this spot
-        status, reaction_removed = self.process_chain_reaction(coord)
-        removed_tiles.extend(reaction_removed)
+        status, reaction_removed_items = self.process_chain_reaction(coord)
+        reaction_removed_tiles = [item[1] for item in reaction_removed_items]
+        removed_tiles.extend(reaction_removed_tiles)
         
         return removed_tiles
+
+    def remove_disconnected_tiles(self, color):
+        """
+        Identifies and removes all tiles of the given color that are not connected to the King.
+        Returns a list of (coord, tile) tuples for the removed tiles.
+        """
+        king_coord = self.find_king(color)
+        if not king_coord:
+            return [] # Should not happen if game is not over, but safety first
+            
+        # BFS to find all connected tiles
+        connected_tiles = set()
+        queue = collections.deque([king_coord])
+        connected_tiles.add(king_coord)
+        
+        # Get all tiles of this color for quick lookup
+        player_tiles_coords = {c for c, t in self.tiles.items() if t.color == color}
+        
+        while queue:
+            curr = queue.popleft()
+            
+            # Get neighbors
+            potential_neighbors = self.get_all_connected_neighbors(curr)
+            
+            for neighbor in potential_neighbors:
+                if neighbor in player_tiles_coords and neighbor not in connected_tiles:
+                    connected_tiles.add(neighbor)
+                    queue.append(neighbor)
+        
+        # Identify disconnected tiles
+        disconnected_coords = player_tiles_coords - connected_tiles
+        
+        removed_items = []
+        for coord in disconnected_coords:
+            tile = self.tiles.pop(coord)
+            removed_items.append((coord, tile))
+            
+        return removed_items

@@ -67,28 +67,31 @@ def watch():
         # print(f"Turn: {agent_id}")
         
         # Observe
-        obs = env.observe(agent_id)
+        obs_dict = env.observe(agent_id)
         
         # Select Action
         # Tianshou policy expects a Batch or numpy array
-        # obs shape is (11, 11, 5, 3), we need to add batch dim: (1, 11, 11, 5, 3)
-        batch = Batch(obs=[obs], info={})
+        # obs_dict is a dict with 'observation' and 'action_mask'
+        # We need to wrap it in a Batch
+        batch = Batch(obs=[obs_dict], info={})
         result = policy(batch)
         action = result.act[0]
         
         # Execute Action
-        # Check validity and mask if needed
+        # With MaskedDQN, the policy should already pick a valid action.
+        # But we can double check or just execute.
+        # If the mask worked, action should be valid.
+        
+        # We can still check for debugging
         mask = env._engine.get_action_mask()
         if not mask[action]:
-            print(f"Agent {agent_id} picked invalid action {action}. Picking random valid action.")
-            # Pick random valid action
+            print(f"Agent {agent_id} picked invalid action {action} despite masking! This shouldn't happen.")
+            # Pick random valid action as fallback
             valid_indices = np.where(mask)[0]
             if len(valid_indices) > 0:
                 action = np.random.choice(valid_indices)
             else:
                 print("No valid actions available!")
-                # This should be game over or pass
-                # If no valid actions, maybe lost?
                 pass
 
         # We need to check if the game is done for this agent
@@ -101,7 +104,7 @@ def watch():
         gui.render()
         
         # Delay for visibility
-        time.sleep(0.5)
+        time.sleep(0.2)
         
         # Check if all done
         if all(env.terminations.values()):

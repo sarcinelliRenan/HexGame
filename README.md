@@ -1,6 +1,6 @@
 # HexGame
 
-A 3D Hexagonal Strategy Game built with Python and Pygame.
+A 3D Hexagonal Strategy Game built with Python and Pygame, featuring AI opponents and Network Multiplayer.
 
 ## Rules
 
@@ -11,7 +11,7 @@ The goal of the game is to defeat your opponent by either:
 
 ### Components
 -   **Tiles**: Hexagonal tiles in Blue and Red. Each player starts with 16 tiles.
--   **King**: One special tile per player is designated as the King (marked with 'K').
+-   **King**: One special tile per player is designated as the King (marked with a Crown).
 
 ### Gameplay
 Players take turns placing one tile from their hand onto the board. Blue goes first.
@@ -23,8 +23,9 @@ To place a tile at a specific position (coordinate), the following conditions mu
 3.  **Adjacency Rule**: You can only place a tile if it is "safe" or "supported" by allies.
     -   **Ally Score** must be greater than or equal to **Enemy Score**.
     -   **Scoring**:
-        -   Neighbor on the same level: **1 point**.
-        -   Supporting tile (directly below): **0.5 points**.
+        -   Neighbor on the same level: **3 points**.
+        -   Supporting tile (directly below): **1 point**.
+        -   (This means 3 supporting tiles = 1 neighbor).
     -   The tile must touch at least one other tile.
 
 #### King Mechanics
@@ -33,26 +34,51 @@ To place a tile at a specific position (coordinate), the following conditions mu
     -   **Valid Target**: Any of your own tiles that does not have a tile directly above it.
     -   This consumes your turn.
 
-#### Chain Reaction
+#### Chain Reaction & Disconnection
 After a tile is placed, a chain reaction may occur:
-1.  All neighboring tiles are checked.
-2.  If a tile's **Ally Score** becomes strictly less than its **Enemy Score** (`Ally < Enemy`), it is considered "overwhelmed".
-3.  **Removal**: Overwhelmed tiles are removed from the board and returned to the player's hand, **UNLESS** they are supporting other tiles above them.
-    -   Structural integrity is preserved; you cannot remove a tile that is holding up others.
-4.  **King Capture**: If a King is removed by this process, the owner loses immediately.
-5.  This process repeats recursively for any tiles affected by the removal.
+1.  **Overwhelming**: If a tile's **Ally Score** becomes strictly less than its **Enemy Score** (`Ally < Enemy`), it is removed and returned to the player's hand (unless it supports others).
+2.  **Disconnection**: Any tiles that are no longer connected to the King (by a path of friendly tiles) are automatically removed and returned to the player's hand.
+3.  **King Capture**: If a King is removed by either process, the owner loses immediately.
+
+## Game Modes
+-   **Player vs Player**: Local hotseat multiplayer.
+-   **Player vs AI**: Play against a trained Reinforcement Learning agent.
+-   **AI vs AI**: Watch two AI agents battle.
+-   **Network Multiplayer**:
+    -   **Create Game**: Host a game. Displays your Local and Public IP. Supports UPnP for automatic port forwarding.
+    -   **Connect to Game**: Join a host by entering their IP and Port.
 
 ## Controls
--   **Mouse Move**: Hover to see valid placement spots (ghost tiles).
 -   **Left Click**: Place a tile or Select/Move King.
--   **King Selection**: Click your King to see valid moves (highlighted in yellow), then click a target tile to move. Click King again to deselect.
+-   **Right Click + Drag**: Pan the camera.
+-   **Scroll**: Zoom in/out.
+-   **ESC**: Cancel / Back.
 
 ## Installation & Running
 
-1.  Ensure you have Python installed.
+### Automatic (Recommended)
+Run the `play` script for your OS. It will set up a virtual environment, install dependencies, and start the game.
+
+**Windows (PowerShell):**
+```powershell
+.\play.ps1
+```
+
+**Windows (CMD):**
+```cmd
+play.bat
+```
+
+**Linux / macOS / Git Bash:**
+```bash
+./play.sh
+```
+
+### Manual
+1.  Ensure you have Python 3.10+ installed.
 2.  Install dependencies:
     ```bash
-    pip install pygame numpy
+    pip install -r requirements.txt
     ```
 3.  Run the game:
     ```bash

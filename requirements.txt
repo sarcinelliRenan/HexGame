@@ -1,0 +1,7 @@
+pygame
+numpy
+torch
+tianshou
+pettingzoo
+gymnasium
+miniupnpc
